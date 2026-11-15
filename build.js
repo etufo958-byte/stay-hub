@@ -22,7 +22,9 @@ function loadConfig(root) {
   const c = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
   const ga = typeof c.ga4MeasurementId === 'string' ? c.ga4MeasurementId.trim() : '';
   if (ga && !/^G-[A-Z0-9]{4,}$/.test(ga)) throw new Error(`config.json ga4MeasurementId 형식 오류: ${ga}`);
-  return { ga4MeasurementId: ga };
+  const mail = typeof c.contactEmail === 'string' ? c.contactEmail.trim() : '';
+  if (mail && !/^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/i.test(mail)) throw new Error(`config.json contactEmail 형식 오류: ${mail}`);
+  return { ga4MeasurementId: ga, contactEmail: mail };
 }
 
 // 엔트리 하나를 검사한다. 렌더할 수 없으면 { skip: 이유 }.
@@ -77,7 +79,9 @@ main{max-width:520px;margin:0 auto;padding:12px}.card{background:#fff;border-rad
 .ph{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#e4e4e7}.body{padding:12px 14px 14px}
 h2{margin:0;font-size:17px;line-height:1.35}.rg{margin:4px 0 12px;font-size:13px;color:#71717a}
 .btn{display:block;text-align:center;padding:13px;border-radius:10px;background:#2563eb;color:#fff;font-weight:700;text-decoration:none;font-size:15px}
-.empty{text-align:center;color:#71717a;padding:40px 0;font-size:14px}[hidden]{display:none!important}`;
+.empty{text-align:center;color:#71717a;padding:40px 0;font-size:14px}[hidden]{display:none!important}
+.foot{text-align:center;font-size:12px;color:#71717a;padding:8px 0 24px}.foot a{color:#52525b}
+.doc{background:#fff;border-radius:14px;padding:18px 18px 8px;box-shadow:0 1px 3px rgba(0,0,0,.08);font-size:14px;line-height:1.65}.doc h1{margin:0 0 4px;font-size:20px}.doc h2{margin:20px 0 6px;font-size:16px}.doc p,.doc li{margin:0 0 8px}.doc ul{padding-left:20px;margin:0 0 8px}.doc .rg{margin:0 0 12px}`;
 
 function gaSnippet(id) {
   if (!id) return '';
@@ -102,9 +106,60 @@ ${cfg.ga4MeasurementId ? "document.addEventListener('click',function(e){var a=e.
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>오늘은 여기서</title><meta name="description" content="오늘은 여기서 - 영상에 나온 숙소 예약 링크 모음"><style>${CSS}</style>${gaSnippet(cfg.ga4MeasurementId)}</head>
 <body><header class="top"><p class="disc">${DISCLOSURE}</p><div class="brand"><h1>오늘은 여기서</h1><p>영상 속 번호(예: 001)를 검색하세요</p></div><div class="sw"><input id="q" type="search" inputmode="search" placeholder="번호(001) 또는 이름으로 찾기" aria-label="숙소 검색" autocomplete="off"></div></header>
 <main>${cards}
-<p id="empty" class="empty"${entries.length ? ' hidden' : ''}>찾는 숙소가 없습니다. 번호를 다시 확인해 주세요.</p></main>
+<p id="empty" class="empty"${entries.length ? ' hidden' : ''}>찾는 숙소가 없습니다. 번호를 다시 확인해 주세요.</p>${cfg.contactEmail ? '\n<p class="foot"><a href="privacy/">개인정보처리방침</a> · <a href="data-deletion/">데이터 삭제 안내</a></p>' : ''}</main>
 <script>${js}</script></body></html>
 `;
+}
+
+// ---- 개인정보처리방침·데이터 삭제 안내(Meta 앱 라이브 전환용) ----
+// 적는 내용은 실제 처리와 같아야 한다(viral-factory scripts/stay/ig/igRunner.js privateReplies: 댓글은 판정에만 읽고, 발송 기록만 남긴다).
+// 처리가 바뀌면 이 글도 같이 고친다. contactEmail이 없으면 두 페이지를 만들지 않는다(빈 문의처를 공개하지 않는다).
+const OPERATOR = '오늘은 여기서';
+const IG_HANDLE = 'oneul.yeogiseo';
+const LEGAL_EFFECTIVE = '2026년 11월 15일';
+function legalPage(title, bodyHtml) {
+  return `<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} - ${esc(OPERATOR)}</title><style>${CSS}</style></head>
+<body><main><article class="doc"><h1>${esc(title)}</h1><p class="rg">운영자: ${esc(OPERATOR)} · 시행일: ${esc(LEGAL_EFFECTIVE)}</p>
+${bodyHtml}
+</article><p class="foot"><a href="../">숙소 목록</a> · <a href="../privacy/">개인정보처리방침</a> · <a href="../data-deletion/">데이터 삭제 안내</a></p></main></body></html>
+`;
+}
+function renderPrivacy(cfg) {
+  const mail = esc(cfg.contactEmail);
+  const site = cfg.ga4MeasurementId
+    ? '<li>이 웹사이트는 방문 통계를 위해 Google 애널리틱스를 씁니다(방문 페이지, 예약 버튼 클릭 등). 이름·연락처는 수집하지 않습니다.</li>'
+    : '<li>이 웹사이트는 쿠키나 방문 분석 도구를 쓰지 않습니다.</li>';
+  return legalPage('개인정보처리방침', `<p>${esc(OPERATOR)}(인스타그램 @${IG_HANDLE})는 인스타그램 게시물에 남긴 댓글에 숙소 링크를 DM으로 보내 드리는 기능과 이 웹사이트를 운영합니다. 이 방침은 그 과정에서 처리하는 정보를 설명합니다.</p>
+<h2>1. 처리하는 정보와 목적</h2>
+<ul>
+<li><b>댓글 정보</b>(인스타그램이 제공): 댓글 ID, 댓글 내용, 작성 시각, 작성자 계정 ID와 사용자 이름. 댓글에 영상 번호(예: 001)가 있는지, 욕설·스팸인지, 같은 분께 이미 보냈는지 판단하는 데만 씁니다. <b>댓글 내용과 사용자 이름은 저장하지 않습니다.</b></li>
+<li><b>DM 발송 기록</b>: 댓글 ID, 작성자 계정 ID를 되돌릴 수 없게 바꾼 값(해시), 발송 시각, 발송 결과(성공·실패와 실패 사유), 인스타그램이 돌려준 메시지 ID. 같은 댓글이나 같은 분께 두 번 보내지 않으려고 남깁니다.</li>
+<li><b>보내는 DM</b>: 광고 표시 문구와 숙소 링크뿐입니다. 받은 DM 답장은 읽거나 저장하지 않습니다.</li>
+${site}
+</ul>
+<p>이름, 전화번호, 이메일, 위치, 결제 정보는 수집하지 않습니다. 숙소 링크를 눌러 이동한 쿠팡에서의 정보 처리는 쿠팡의 방침을 따릅니다.</p>
+<h2>2. 보관 장소와 기간</h2>
+<p>DM 발송 기록은 Google Cloud 저장소에 보관합니다. 중복 발송을 막기 위해 이 기능을 운영하는 동안 보관하며, 기능을 끝내거나 삭제 요청을 받으면 지웁니다.</p>
+<h2>3. 다른 곳에 제공하는지</h2>
+<p>정보를 팔거나 다른 사람에게 제공하지 않습니다. 처리에는 다음 서비스를 씁니다: Meta(인스타그램 API - 댓글 읽기와 DM 발송), Google Cloud(기록 보관), GitHub Pages(이 웹사이트 호스팅).</p>
+<h2>4. 삭제 요청</h2>
+<p>기록 삭제를 원하시면 <a href="../data-deletion/">데이터 삭제 안내</a>를 봐 주세요.</p>
+<h2>5. 문의</h2>
+<p>이메일: <a href="mailto:${mail}">${mail}</a></p>
+<p>이 방침이 바뀌면 이 페이지에 시행일과 함께 올립니다.</p>`);
+}
+function renderDataDeletion(cfg) {
+  const mail = esc(cfg.contactEmail);
+  return legalPage('데이터 삭제 안내', `<p>${esc(OPERATOR)}(인스타그램 @${IG_HANDLE})가 보관하는 정보는 댓글에 숙소 링크 DM을 보낸 <b>발송 기록</b>뿐입니다(댓글 ID, 계정 ID를 바꾼 해시값, 발송 시각·결과, 메시지 ID). 댓글 내용과 사용자 이름은 저장하지 않습니다. 자세한 내용은 <a href="../privacy/">개인정보처리방침</a>에 있습니다.</p>
+<h2>삭제 요청 방법</h2>
+<ul>
+<li><a href="mailto:${mail}?subject=%EB%8D%B0%EC%9D%B4%ED%84%B0%20%EC%82%AD%EC%A0%9C%20%EC%9A%94%EC%B2%AD">${mail}</a>로 제목을 "데이터 삭제 요청"으로 메일을 보내 주세요.</li>
+<li>본문에 <b>인스타그램 사용자 이름</b>과 <b>댓글을 남긴 게시물</b>(영상 번호 또는 게시물 링크)을 적어 주세요. 그 정보로 기록을 찾습니다.</li>
+<li>받은 날부터 7일 안에 기록을 지우고, 지운 결과를 메일로 알려 드립니다.</li>
+</ul>
+<h2>앞으로 DM을 받지 않으려면</h2>
+<p>인스타그램에서 남긴 댓글을 지우면 그 댓글로는 DM이 가지 않습니다. 이미 남은 발송 기록까지 지우려면 위 방법으로 요청해 주세요.</p>`);
 }
 
 function renderGo(e) {
@@ -122,6 +177,12 @@ function build(root = ROOT, out = path.join(root, 'dist')) {
   fs.mkdirSync(path.join(out, 'media'), { recursive: true });
   fs.writeFileSync(path.join(out, 'index.html'), renderIndex(entries, cfg));
   fs.writeFileSync(path.join(out, '.nojekyll'), '');
+  if (cfg.contactEmail) {
+    for (const [dir, html] of [['privacy', renderPrivacy(cfg)], ['data-deletion', renderDataDeletion(cfg)]]) {
+      fs.mkdirSync(path.join(out, dir), { recursive: true });
+      fs.writeFileSync(path.join(out, dir, 'index.html'), html);
+    }
+  } else console.warn('  경고 config.json contactEmail 없음 - 개인정보처리방침·데이터 삭제 페이지를 만들지 않음');
   for (const e of entries) {
     if (e.image) fs.copyFileSync(path.join(root, 'media', e.image), path.join(out, 'media', e.image));
     fs.mkdirSync(path.join(out, 'go', e.no), { recursive: true });
@@ -136,4 +197,4 @@ if (require.main === module) {
   for (const s of skipped) console.log(`  제외 ${s.file}: ${s.reason}`);
 }
 
-module.exports = { build, normalizeEntry, loadEntries, renderIndex, renderGo, DISCLOSURE };
+module.exports = { build, normalizeEntry, loadEntries, renderIndex, renderGo, renderPrivacy, renderDataDeletion, DISCLOSURE };

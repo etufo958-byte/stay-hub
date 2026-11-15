@@ -4,6 +4,9 @@
 
 - 허브: https://etufo958-byte.github.io/stay-hub/
 - 직링크: https://etufo958-byte.github.io/stay-hub/go/001/
+- 개인정보처리방침: https://etufo958-byte.github.io/stay-hub/privacy/
+- 데이터 삭제 안내: https://etufo958-byte.github.io/stay-hub/data-deletion/
+  (Meta 앱 라이브 전환용. `config.json`의 `contactEmail`이 있어야 만들어진다. 글은 viral-factory 댓글→DM이 실제로 저장하는 것과 같아야 하므로, 저장 항목이 바뀌면 `build.js` renderPrivacy·renderDataDeletion도 고친다.)
 
 ## 엔트리 형식 (`entries/001.json`)
 

@@ -79,3 +79,44 @@ test('상단 제목은 채널 이름 "오늘은 여기서", 안내는 영상 CTA
   assert.ok(html.includes('번호(예: 001)를 검색하세요'));
   assert.ok(html.indexOf('class="disc"') < html.indexOf('<h1>'), '광고 고지가 제목보다 먼저');
 });
+
+test('contactEmail이 있으면 /privacy/·/data-deletion/을 만들고, 목록 아래에 링크를 단다', () => {
+  const root = fixture({ '001.json': { no: '001', alias: 'A', region: '강원', deeplink: L } });
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ ga4MeasurementId: '', contactEmail: 'hello@example.com' }));
+  build(root);
+  const pv = fs.readFileSync(path.join(root, 'dist/privacy/index.html'), 'utf8');
+  const dd = fs.readFileSync(path.join(root, 'dist/data-deletion/index.html'), 'utf8');
+  for (const h of [pv, dd]) {
+    assert.ok(h.includes('운영자: 오늘은 여기서')); assert.ok(h.includes('mailto:hello@example.com'));
+    assert.ok(!/캐치|화이블|whible|catch/i.test(h), '다른 사업 이름 없음');
+    assert.ok(!/(src|href)="\//.test(h), '루트 절대 경로 금지');
+  }
+  for (const k of ['댓글 ID', '댓글 내용', '작성자 계정 ID', 'DM 발송 기록', '보관', '삭제 요청']) assert.ok(pv.includes(k), k);
+  assert.ok(pv.includes('댓글 내용과 사용자 이름은 저장하지 않습니다'));
+  assert.ok(pv.includes('쿠키나 방문 분석 도구를 쓰지 않습니다'), 'GA4 꺼짐이면 그렇게 적는다');
+  assert.ok(dd.includes('데이터 삭제 요청') && dd.includes('인스타그램 사용자 이름'));
+  const idx = fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8');
+  assert.ok(idx.includes('href="privacy/"') && idx.includes('href="data-deletion/"'));
+});
+
+test('GA4를 켜면 개인정보처리방침도 분석 도구를 쓴다고 적는다', () => {
+  const root = fixture({});
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ ga4MeasurementId: 'G-TEST1234', contactEmail: 'hello@example.com' }));
+  build(root);
+  const pv = fs.readFileSync(path.join(root, 'dist/privacy/index.html'), 'utf8');
+  assert.ok(pv.includes('Google 애널리틱스') && !pv.includes('쓰지 않습니다.</li>'));
+});
+
+test('contactEmail이 없으면 두 페이지와 링크를 만들지 않고, 형식이 틀리면 빌드 실패', () => {
+  const root = fixture({ '001.json': { no: '001', alias: 'A', region: '강원', deeplink: L } });
+  build(root);
+  assert.ok(!fs.existsSync(path.join(root, 'dist/privacy')) && !fs.existsSync(path.join(root, 'dist/data-deletion')));
+  assert.ok(!fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8').includes('privacy/'));
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ contactEmail: '<전용 메일 주소>' }));
+  assert.throws(() => build(root), /contactEmail 형식 오류/);
+});
+
+test('저장소 설정: 문의 메일이 들어 있어 실제 배포에 두 페이지가 생긴다', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8'));
+  assert.match(cfg.contactEmail, /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i);
+});
