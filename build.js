@@ -10,6 +10,14 @@ const DISCLOSURE = '쿠팡 파트너스 활동의 일환으로 일정 수수료�
 
 // 렌더하는 필드는 이 다섯 개뿐이다. name 등 다른 필드는 읽지도 출력하지도 않는다.
 const ALLOWED_DEEPLINK_HOSTS = ['link.coupang.com', 'www.coupang.com', 'coupang.com'];
+// 제휴 종류(affiliate 칸, 없으면 coupang): 고지 문구와 허용 도메인이 다르다. none = 제휴 없는 링크(숙소 홈페이지·네이버 검색) - 광고 표시 없음.
+// 도메인 목록은 viral-factory src/services/stayKr/linkProvider.js AFFILIATE_HOSTS와 같아야 한다.
+const AFFILIATES = {
+  coupang: { hosts: ALLOWED_DEEPLINK_HOSTS, disclosure: DISCLOSURE, rel: 'sponsored nofollow noopener' },
+  agoda_cj: { hosts: ['www.anrdoezrs.net', 'www.jdoqocy.com', 'www.kqzyfj.com', 'www.dpbolvw.net', 'www.tkqlhce.com'], disclosure: '광고 · 제휴 링크로 예약하면 수수료를 받습니다', rel: 'sponsored nofollow noopener' },
+  none: { hosts: null, disclosure: null, rel: 'nofollow noopener' },
+};
+const AFFILIATE_HOST_RE = /(^|\.)(coupang\.com|anrdoezrs\.net|jdoqocy\.com|kqzyfj\.com|dpbolvw\.net|tkqlhce\.com)$/;
 const IMAGE_RE = /^[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/i;
 const NO_RE = /^\d{3,}$/;
 // 지역은 광역·권역만. 시·군·구·읍·면·동으로 끝나면 세부 지역으로 보고 거절한다(광역시·특별시·도는 허용).
@@ -39,7 +47,10 @@ function normalizeEntry(raw, file, mediaDir) {
   if (!deeplink || /^todo$/i.test(deeplink)) return { skip: 'deeplink 비어 있음/TODO' };
   let u;
   try { u = new URL(deeplink); } catch { return { skip: 'deeplink URL 아님' }; }
-  if (u.protocol !== 'https:' || !ALLOWED_DEEPLINK_HOSTS.includes(u.hostname)) return { skip: `deeplink 허용 도메인 아님(${u.hostname})` };
+  const affiliate = String(raw.affiliate ?? 'coupang').trim(); const aff = Object.hasOwn(AFFILIATES, affiliate) ? AFFILIATES[affiliate] : null;
+  if (!aff) return { skip: `affiliate 모르는 값(${affiliate})` };
+  if (aff.hosts ? u.protocol !== 'https:' || !aff.hosts.includes(u.hostname) : !['https:', 'http:'].includes(u.protocol)) return { skip: `deeplink 허용 도메인 아님(${u.hostname})` };
+  if (!aff.hosts && AFFILIATE_HOST_RE.test(u.hostname)) return { skip: `제휴 링크인데 affiliate가 none(${u.hostname}) - 광고 표시가 빠진다` };
   if (!alias) return { skip: 'alias 비어 있음' };
   if (!region) return { skip: 'region 비어 있음' };
   if (REGION_DETAIL_RE.test(region)) return { skip: `region이 시·군·구 단위로 보임(${region})` };
@@ -49,7 +60,7 @@ function normalizeEntry(raw, file, mediaDir) {
     if (fs.existsSync(path.join(mediaDir, image))) img = image;
     else console.warn(`  경고 ${file}: media/${image} 없음 - 이미지 없이 렌더`);
   }
-  return { entry: { no, alias, region, deeplink: u.href, image: img } };
+  return { entry: { no, alias, region, deeplink: u.href, image: img, affiliate, ...(raw.photo_source === 'tourapi' ? { photoSource: '사진 출처: 한국관광공사' } : {}) } };
 }
 
 function loadEntries(root) {
@@ -94,7 +105,7 @@ function renderIndex(entries, cfg) {
     const img = e.image
       ? `<img class="ph" src="media/${esc(e.image)}" alt="${esc(title)}" width="520" height="390" ${i === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">`
       : '<div class="ph" role="img" aria-label="이미지 준비 중"></div>';
-    return `<article class="card" data-no="${esc(e.no)}" data-k="${esc((e.no + ' ' + e.alias).toLowerCase().replace(/\s+/g, ''))}">${img}<div class="body"><h2>${esc(title)}</h2><p class="rg">${esc(e.region)}</p><a class="btn" href="${esc(e.deeplink)}" target="_blank" rel="sponsored nofollow noopener" data-no="${esc(e.no)}">예약 확인하기</a></div></article>`;
+    return `<article class="card" data-no="${esc(e.no)}" data-k="${esc((e.no + ' ' + e.alias).toLowerCase().replace(/\s+/g, ''))}">${img}<div class="body"><h2>${esc(title)}</h2><p class="rg">${esc(e.region)}</p><a class="btn" href="${esc(e.deeplink)}" target="_blank" rel="${AFFILIATES[e.affiliate].rel}" data-no="${esc(e.no)}">${e.affiliate === 'none' ? '숙소 정보 보기' : '예약 확인하기'}</a>${e.photoSource ? `<p class="rg" style="margin:8px 0 0">${esc(e.photoSource)}</p>` : ''}${e.affiliate === 'agoda_cj' ? `<p class="rg" style="margin:8px 0 0">${esc(AFFILIATES.agoda_cj.disclosure)}</p>` : ''}</div></article>`;
   }).join('\n');
   const js = `(function(){var q=document.getElementById('q'),cs=[].slice.call(document.querySelectorAll('.card')),em=document.getElementById('empty');
 function f(){var v=q.value.toLowerCase().replace(/\\s+/g,''),n=0;var d=/^\\d+$/.test(v)?String(parseInt(v,10)):null;
@@ -102,9 +113,12 @@ cs.forEach(function(c){var ok=!v||c.getAttribute('data-k').indexOf(v)>-1||(d!==n
 q.addEventListener('input',f);q.addEventListener('compositionend',f);
 var h=location.hash.slice(1);if(h){q.value=decodeURIComponent(h);f()}
 ${cfg.ga4MeasurementId ? "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a.btn');if(a&&window.gtag)gtag('event','deeplink_click',{entry_no:a.getAttribute('data-no'),transport_type:'beacon'})});" : ''}})();`;
+  // 위 고지: 목록에 있는 제휴 종류만. 제휴 링크가 하나도 없으면 고지도 없다.
+  const kinds = Object.keys(AFFILIATES).filter((k) => AFFILIATES[k].disclosure && entries.some((e) => e.affiliate === k));
+  const disc = (kinds.length ? kinds : entries.length ? [] : ['coupang']).map((k) => `<p class="disc">${AFFILIATES[k].disclosure}</p>`).join('');
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>오늘은 여기서</title><meta name="description" content="오늘은 여기서 - 영상에 나온 숙소 예약 링크 모음"><style>${CSS}</style>${gaSnippet(cfg.ga4MeasurementId)}</head>
-<body><header class="top"><p class="disc">${DISCLOSURE}</p><div class="brand"><h1>오늘은 여기서</h1><p>영상 속 번호(예: 001)를 검색하세요</p></div><div class="sw"><input id="q" type="search" inputmode="search" placeholder="번호(001) 또는 이름으로 찾기" aria-label="숙소 검색" autocomplete="off"></div></header>
+<body><header class="top">${disc}<div class="brand"><h1>오늘은 여기서</h1><p>영상 속 번호(예: 001)를 검색하세요</p></div><div class="sw"><input id="q" type="search" inputmode="search" placeholder="번호(001) 또는 이름으로 찾기" aria-label="숙소 검색" autocomplete="off"></div></header>
 <main>${cards}
 <p id="empty" class="empty"${entries.length ? ' hidden' : ''}>찾는 숙소가 없습니다. 번호를 다시 확인해 주세요.</p>${cfg.contactEmail ? '\n<p class="foot"><a href="privacy/">개인정보처리방침</a> · <a href="data-deletion/">데이터 삭제 안내</a></p>' : ''}</main>
 <script>${js}</script></body></html>
@@ -135,10 +149,10 @@ function renderPrivacy(cfg) {
 <ul>
 <li><b>댓글 정보</b>(인스타그램이 제공): 댓글 ID, 댓글 내용, 작성 시각, 작성자 계정 ID와 사용자 이름. 댓글에 영상 번호(예: 001)가 있는지, 욕설·스팸인지, 같은 분께 이미 보냈는지 판단하는 데만 씁니다. <b>댓글 내용과 사용자 이름은 저장하지 않습니다.</b></li>
 <li><b>DM 발송 기록</b>: 댓글 ID, 작성자 계정 ID를 되돌릴 수 없게 바꾼 값(해시), 발송 시각, 발송 결과(성공·실패와 실패 사유), 인스타그램이 돌려준 메시지 ID. 같은 댓글이나 같은 분께 두 번 보내지 않으려고 남깁니다.</li>
-<li><b>보내는 DM</b>: 광고 표시 문구와 숙소 링크뿐입니다. 받은 DM 답장은 읽거나 저장하지 않습니다.</li>
+<li><b>보내는 DM</b>: 숙소 링크와, 제휴 링크일 때의 광고 표시 문구뿐입니다. 받은 DM 답장은 읽거나 저장하지 않습니다.</li>
 ${site}
 </ul>
-<p>이름, 전화번호, 이메일, 위치, 결제 정보는 수집하지 않습니다. 숙소 링크를 눌러 이동한 쿠팡에서의 정보 처리는 쿠팡의 방침을 따릅니다.</p>
+<p>이름, 전화번호, 이메일, 위치, 결제 정보는 수집하지 않습니다. 숙소 링크를 눌러 이동한 사이트(쿠팡, 숙소 홈페이지 등)에서의 정보 처리는 그 사이트의 방침을 따릅니다.</p>
 <h2>2. 보관 장소와 기간</h2>
 <p>DM 발송 기록은 Google Cloud 저장소에 보관합니다. 중복 발송을 막기 위해 이 기능을 운영하는 동안 보관하며, 기능을 끝내거나 삭제 요청을 받으면 지웁니다.</p>
 <h2>3. 다른 곳에 제공하는지</h2>
@@ -166,7 +180,7 @@ function renderGo(e) {
   const href = esc(e.deeplink);
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer-when-downgrade"><title>[${esc(e.no)}] ${esc(e.alias)}</title><meta http-equiv="refresh" content="0;url=${href}"><style>${CSS}</style></head>
-<body><header class="top"><p class="disc">${DISCLOSURE}</p></header><main><div class="card"><div class="body"><h2>[${esc(e.no)}] ${esc(e.alias)}</h2><p class="rg">예약 페이지로 이동하고 있습니다.</p><a class="btn" href="${href}" rel="sponsored nofollow noopener">이동하지 않으면 여기를 누르세요</a><p class="rg" style="margin-top:12px;text-align:center"><a href="../../">숙소 목록 보기</a></p></div></div></main><script>location.replace(${JSON.stringify(e.deeplink).replace(/</g, '\\u003c')})</script></body></html>
+<body>${AFFILIATES[e.affiliate].disclosure ? `<header class="top"><p class="disc">${AFFILIATES[e.affiliate].disclosure}</p></header>` : ''}<main><div class="card"><div class="body"><h2>[${esc(e.no)}] ${esc(e.alias)}</h2><p class="rg">${e.affiliate === 'none' ? '숙소 정보' : '예약'} 페이지로 이동하고 있습니다.</p><a class="btn" href="${href}" rel="${AFFILIATES[e.affiliate].rel}">이동하지 않으면 여기를 누르세요</a><p class="rg" style="margin-top:12px;text-align:center"><a href="../../">숙소 목록 보기</a></p></div></div></main><script>location.replace(${JSON.stringify(e.deeplink).replace(/</g, '\\u003c')})</script></body></html>
 `;
 }
 

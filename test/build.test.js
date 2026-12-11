@@ -120,3 +120,26 @@ test('저장소 설정: 문의 메일이 들어 있어 실제 배포에 두 페�
   const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8'));
   assert.match(cfg.contactEmail, /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i);
 });
+
+test('제휴 종류: none은 광고 표시 없음, agoda_cj는 자기 고지, 종류와 주소가 어긋나면 제외(2026-12-11)', () => {
+  const CJ = 'https://www.anrdoezrs.net/click-100-200?url=https%3A%2F%2Fwww.agoda.com%2F';
+  const root = fixture({
+    '001.json': { no: '001', alias: 'A', region: '강원', deeplink: L },
+    '101.json': { no: '101', alias: 'B', region: '제주', deeplink: 'http://hotel.example.kr/', affiliate: 'none', photo_source: 'tourapi' },
+    '102.json': { no: '102', alias: 'C', region: '경남', deeplink: CJ, affiliate: 'agoda_cj' },
+    '103.json': { no: '103', alias: 'D', region: '경남', deeplink: L, affiliate: 'none' },
+    '104.json': { no: '104', alias: 'E', region: '경남', deeplink: 'https://evil.example/', affiliate: 'agoda_cj' },
+    '105.json': { no: '105', alias: 'F', region: '경남', deeplink: L, affiliate: 'x' },
+  });
+  const r = build(root); assert.deepStrictEqual(r.entries.map((e) => e.no), ['102', '101', '001']);
+  assert.strictEqual(fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8').split('사진 출처: 한국관광공사').length - 1, 1, '관광공사 사진 편만 출처(공공누리 1유형)');
+  const go = (n) => fs.readFileSync(path.join(root, 'dist/go', n, 'index.html'), 'utf8');
+  assert.ok(!/수수료|광고|sponsored/.test(go('101')));
+  assert.ok(go('102').includes('광고 · 제휴 링크로 예약하면 수수료를 받습니다') && !go('102').includes('쿠팡'));
+  assert.ok(go('001').includes('쿠팡 파트너스 활동의 일환으로') && go('001').includes('sponsored'));
+});
+
+test('제휴 없는 링크만 있으면 목록에도 광고 고지가 없다(2026-12-11)', () => {
+  const root = fixture({ '101.json': { no: '101', alias: 'B', region: '제주', deeplink: 'https://search.naver.com/search.naver?query=x', affiliate: 'none' } });
+  build(root); assert.ok(!/수수료/.test(fs.readFileSync(path.join(root, 'dist/index.html'), 'utf8')));
+});
